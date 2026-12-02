@@ -7,6 +7,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.ObjectOutputStream;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitOption;
 import java.nio.file.FileVisitResult;
@@ -28,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -293,7 +295,7 @@ abstract class AbstractFastJarBuilder extends AbstractJarBuilder<JarBuildItem> {
             writeSerializedApplication(out, buildDir, allJars, sortedParentFirst);
         }
 
-        runnerJar.toFile().setReadable(true, false);
+        makeReadable(runnerJar, newFilePermissions);
         Path initJar = buildDir.resolve(FastJarFormat.QUARKUS_RUN_JAR);
         List<ArtifactCoords> mainDeps = new ArrayList<>(bootArtifacts);
         manifestConfig.setMainPurl(Purl.generic(initJar.getFileName().toString(), appArtifact.getVersion()))
@@ -411,7 +413,7 @@ abstract class AbstractFastJarBuilder extends AbstractJarBuilder<JarBuildItem> {
             files.forEach(new Consumer<Path>() {
                 @Override
                 public void accept(Path path) {
-                    path.toFile().setReadable(true, false);
+                    makeReadable(path, newFilePermissions);
                 }
             });
         }
@@ -511,9 +513,30 @@ abstract class AbstractFastJarBuilder extends AbstractJarBuilder<JarBuildItem> {
         }
     }
 
+    static void makeReadable(Path path, Set<PosixFilePermission> newFilePermissions) {
+        if (newFilePermissions == null) {
+            path.toFile().setReadable(true, false);
+            return;
+        }
+        try {
+            Set<PosixFilePermission> permissions = EnumSet.noneOf(PosixFilePermission.class);
+            permissions.addAll(Files.getPosixFilePermissions(path));
+            permissions.add(PosixFilePermission.OWNER_READ);
+            if (newFilePermissions.contains(PosixFilePermission.GROUP_READ)) {
+                permissions.add(PosixFilePermission.GROUP_READ);
+            }
+            if (newFilePermissions.contains(PosixFilePermission.OTHERS_READ)) {
+                permissions.add(PosixFilePermission.OTHERS_READ);
+            }
+            Files.setPosixFilePermissions(path, permissions);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     private static Set<PosixFilePermission> probeNewFilePermissions(Path dir) {
         try {
-            Path probe = Files.createTempFile(dir, ".permissions-probe", null);
+            Path probe = Files.createFile(dir.resolve(".permissions-probe-" + UUID.randomUUID()));
             try {
                 return Files.getPosixFilePermissions(probe);
             } finally {
