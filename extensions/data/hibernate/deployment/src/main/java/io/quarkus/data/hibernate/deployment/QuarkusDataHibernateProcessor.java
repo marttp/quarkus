@@ -256,10 +256,13 @@ public final class QuarkusDataHibernateProcessor {
             PanacheHibernateRecorder recorder,
             Capabilities capabilities) {
         // PU
-        // FIXME: for now, this ignores the reactive PUs, but reactive PUs are not supported yet by Panache Reactive
         Map<String, String> map = new HashMap<>();
         for (EntityToPersistenceUnitBuildItem item : items) {
-            map.put(item.getEntityClass(), item.getPersistenceUnitName());
+            String persistenceUnitName = item.getPersistenceUnitName();
+            if (persistenceUnitName == null) {
+                persistenceUnitName = item.getReactivePersistenceUnitName();
+            }
+            map.put(item.getEntityClass(), persistenceUnitName);
         }
         recorder.setEntityToPersistenceUnit(map,
                 jpaModelPersistenceUnitMapping.map(JpaModelPersistenceUnitMappingBuildItem::isIncomplete)
